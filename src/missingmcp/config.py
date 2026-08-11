@@ -12,6 +12,7 @@ class Config:
     data_dir: str
     db_path: str
     garmin_mcp_cmd: list[str]
+    garmin_is_cn: bool
     worker_port_start: int
     worker_port_end: int
     worker_idle_ttl: int          # seconds
@@ -59,7 +60,9 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         )
     data_dir = env.get("DATA_DIR", "/data")
     public_url = env.get("PUBLIC_URL", "http://localhost:8080").rstrip("/")
-    cmd = env.get("GARMIN_MCP_CMD", "garmin-mcp").split()
+    # The wrapper runs the pinned, otherwise unmodified worker after installing
+    # JWT_WEB persistence needed by garmin.cn portal sessions.
+    cmd = env.get("GARMIN_MCP_CMD", "missingmcp-garmin-worker").split()
     return Config(
         gateway_secret=secret,
         public_url=public_url,
@@ -67,6 +70,7 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         data_dir=data_dir,
         db_path=env.get("DB_PATH", os.path.join(data_dir, "gateway.db")),
         garmin_mcp_cmd=cmd,
+        garmin_is_cn=env.get("GARMIN_IS_CN", "false").lower() in ("true", "1", "yes"),
         worker_port_start=int(env.get("WORKER_PORT_START", "9000")),
         worker_port_end=int(env.get("WORKER_PORT_END", "9099")),
         worker_idle_ttl=int(env.get("WORKER_IDLE_TTL", "900")),

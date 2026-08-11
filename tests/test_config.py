@@ -9,7 +9,13 @@ def test_loads_defaults():
     assert c.port == 8080
     assert c.worker_port_start == 9000
     assert c.worker_idle_ttl == 900
-    assert c.garmin_mcp_cmd == ["garmin-mcp"]
+    assert c.garmin_mcp_cmd == ["missingmcp-garmin-worker"]
+    assert c.garmin_is_cn is False
+
+
+def test_garmin_cn_setting():
+    assert load_config({**BASE, "GARMIN_IS_CN": "true"}).garmin_is_cn is True
+    assert load_config({**BASE, "GARMIN_IS_CN": "1"}).garmin_is_cn is True
 
 
 def test_orphan_client_ttl_default_is_thirty_days():

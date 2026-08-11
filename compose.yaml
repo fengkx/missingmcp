@@ -1,0 +1,39 @@
+name: missingmcp
+
+services:
+  gateway:
+    image: missingmcp:${IMAGE_TAG:-local}
+    build:
+      context: .
+      args:
+        GARMIN_MCP_REF: ${GARMIN_MCP_REF:-2974244bfda1595b00836b3f942f579ec2d6f7d6}
+    env_file:
+      - path: .env
+        required: true
+    ports:
+      # Bind locally by default; expose publicly through a TLS reverse proxy.
+      - "${BIND_ADDRESS:-127.0.0.1}:${HOST_PORT:-8080}:${PORT:-8080}"
+    volumes:
+      - gateway-data:/data
+    mem_limit: 400m
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.getenv('PORT', '8080') + '/healthz', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  gateway-data:
+    name: missingmcp-data

@@ -280,9 +280,11 @@ def build_app(config: Config) -> Starlette:
             return HTMLResponse(landing_page)
 
         async def meta(request):
+            log("oauth-discovery", kind="authorization-server", adapter=adapter.name)
             return JSONResponse(oauth.metadata(config, adapter))
 
         async def prmeta(request):
+            log("oauth-discovery", kind="protected-resource", adapter=adapter.name)
             return JSONResponse(oauth.protected_resource_metadata(config, adapter))
 
         async def register(request):
@@ -384,6 +386,29 @@ def build_app(config: Config) -> Starlette:
             # blocking queue flush (SDK + OTLP) — keep it off the event loop
             await asyncio.to_thread(telemetry.shutdown)
 
+    # Compatibility discovery aliases for clients that probe only the origin
+    # root instead of following RFC 9728's path-scoped resource_metadata URL.
+    # This deployment's primary (first registered) adapter is Garmin; the
+    # canonical per-adapter endpoints below remain authoritative.
+    primary_adapter = next(iter(adapters.values()))
+
+    async def root_oauth_metadata(request):
+        # Keep this root fallback internally consistent for strict clients:
+        # metadata fetched for the origin-root issuer must advertise that same
+        # issuer, even though its actual endpoints remain adapter-scoped.
+        data = oauth.metadata(config, primary_adapter)
+        data["issuer"] = config.public_url
+        log("oauth-discovery", kind="authorization-server-root",
+            adapter=primary_adapter.name)
+        return JSONResponse(data)
+
+    async def root_protected_resource_metadata(request):
+        data = oauth.protected_resource_metadata(config, primary_adapter)
+        data["authorization_servers"] = [config.public_url]
+        log("oauth-discovery", kind="protected-resource-root",
+            adapter=primary_adapter.name)
+        return JSONResponse(data)
+
     routes = [
         Route("/", home, methods=["GET"]),
         Route("/privacy", privacy, methods=["GET"]),
@@ -395,6 +420,10 @@ def build_app(config: Config) -> Starlette:
         Route("/sitemap.xml", _text(sitemap_xml, "application/xml"), methods=["GET"]),
         Route("/llms.txt", _text(llms_txt, "text/plain"), methods=["GET"]),
         Route("/.well-known/glama.json", _text(glama_json, "application/json"), methods=["GET"]),
+        Route("/.well-known/oauth-authorization-server", root_oauth_metadata,
+              methods=["GET"]),
+        Route("/.well-known/oauth-protected-resource", root_protected_resource_metadata,
+              methods=["GET"]),
         Route("/static/site.js", _text(site_js, "application/javascript"), methods=["GET"]),
         # posthog-js bootstrap (CSP forbids inline scripts, so it's a same-origin
         # file); registered unconditionally, empty JS when telemetry is off.
@@ -417,7 +446,7 @@ def build_app(config: Config) -> Starlette:
         routes.append(Route(f"/.well-known/mcp-server-card/{a.name}", card, methods=["GET"]))
     # Origin-root card (single-card convention): the first registered adapter.
     routes.append(Route("/.well-known/mcp/server-card.json",
-                        _text(_server_card(next(iter(adapters.values()))), "application/json"),
+                        _text(_server_card(primary_adapter), "application/json"),
                         methods=["GET"]))
     # Catch-all (must stay last): unknown GET paths get the home page.
     routes.append(Route("/{path:path}", notfound, methods=["GET"]))

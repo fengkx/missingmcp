@@ -89,6 +89,23 @@ def test_metadata_endpoint(tmp_path):
     assert m["authorization_endpoint"] == "https://gw.example.com/garmin/oauth/authorize"
 
 
+def test_root_metadata_aliases_point_to_primary_adapter(tmp_path):
+    c = _client(tmp_path)
+
+    auth = c.get("/.well-known/oauth-authorization-server")
+    assert auth.status_code == 200
+    assert auth.json()["issuer"] == "https://gw.example.com"
+    assert auth.json()["authorization_endpoint"] == \
+        "https://gw.example.com/garmin/oauth/authorize"
+
+    resource = c.get("/.well-known/oauth-protected-resource")
+    assert resource.status_code == 200
+    assert resource.json() == {
+        "resource": "https://gw.example.com/garmin/mcp",
+        "authorization_servers": ["https://gw.example.com"],
+    }
+
+
 def test_authorize_get_is_rate_limited(tmp_path):
     # authz_get mutates process-local state (csrf.issue / put_mfa) on every call,
     # so it must throttle per IP like its OAuth siblings (oauth: bucket, 20/60).

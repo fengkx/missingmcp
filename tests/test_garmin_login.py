@@ -30,6 +30,17 @@ def test_login_no_mfa_returns_tokens():
     assert json.loads(r.tokens_json) == {"oauth": "tok"}
 
 
+def test_cn_region_is_passed_to_login_and_verify():
+    factory = _fake_garmin_factory()
+    with patch.object(garmin_login, "Garmin", side_effect=factory) as garmin:
+        garmin_login.start_login("me@x.cn", "pw", is_cn=True)
+        garmin.assert_called_with(email="me@x.cn", password="pw", is_cn=True,
+                                  return_on_mfa=True)
+    with patch.object(garmin_login, "Garmin", side_effect=factory) as garmin:
+        garmin_login.verify_tokens('{"oauth":"tok"}', is_cn=True)
+        garmin.assert_called_with(is_cn=True)
+
+
 def test_login_needs_mfa_then_resume():
     with patch.object(garmin_login, "Garmin", side_effect=_fake_garmin_factory(needs_mfa=True)):
         r = garmin_login.start_login("me@x.cz", "pw")

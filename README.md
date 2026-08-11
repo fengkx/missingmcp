@@ -56,19 +56,40 @@ automatically once the service is connected to the GitHub repo. An optional
 Railway bucket enables [Backups](#backups) (`railway bucket create backups`,
 then wire its credentials as the `BACKUP_S3_*` variables).
 
-**Self-hosted (plain Docker):**
+**Self-hosted (Docker Compose, recommended):**
 
 ```bash
-cp .env.example .env          # set GATEWAY_SECRET, PUBLIC_URL, pin GARMIN_MCP_REF
-docker build -t missingmcp .
-docker run -d --name missingmcp --restart unless-stopped --env-file .env \
-  -p 127.0.0.1:8080:8080 -v missingmcp-data:/data missingmcp
+cp .env.example .env       # set GATEWAY_SECRET and PUBLIC_URL
+docker compose up -d --build
+docker compose ps          # wait for the gateway to become healthy
 ```
 
 Put any TLS-terminating proxy in front (Caddy, nginx, Traefik). One non-obvious
 requirement: `/​<adapter>/mcp` streams SSE, so disable response buffering and
 raise the read timeout (nginx: `proxy_buffering off; proxy_read_timeout 3600s;`).
 Then add `https://<your-domain>/garmin/mcp` as a remote MCP server in Claude.
+
+The Compose service binds to `127.0.0.1:$HOST_PORT` (`8080` by default) and
+stores state in the named volume `missingmcp-data`. `HOST_PORT` controls only
+the published host port; `PORT` remains the container's listening port. Set
+`BIND_ADDRESS=0.0.0.0` in `.env` only when the gateway must be reachable
+directly from another machine. Routine operations:
+
+```bash
+docker compose logs -f gateway       # follow logs
+docker compose pull                  # fetch an image, if image: is customized
+docker compose up -d --build         # rebuild and apply an update
+docker compose restart gateway       # restart without rebuilding
+docker compose down                  # stop; keeps missingmcp-data
+docker compose down --volumes        # destructive: also deletes local state
+```
+
+Before upgrades, use the configured S3 backup or back up the named volume. Keep
+the original `GATEWAY_SECRET`: changing or losing it makes stored account tokens
+unreadable.
+
+For the tested ChatGPT Web + Garmin Connect China setup, including Cloudflare
+rules and troubleshooting, see [the Chinese deployment guide](docs/chatgpt-web-garmin-cn.md).
 
 ## Local development
 
@@ -141,7 +162,8 @@ Set via environment (or `.env`). See [`.env.example`](.env.example).
 | `PORT` | no | `8080` | Listen port. |
 | `DATA_DIR` | no | `/data` | Where the SQLite DB and per-user token dirs live. |
 | `DB_PATH` | no | `$DATA_DIR/gateway.db` | Override the DB path. |
-| `GARMIN_MCP_CMD` | no | `garmin-mcp` | Command to spawn the worker. Use a `uvx …` invocation when `garmin-mcp` isn't on PATH. |
+| `GARMIN_MCP_CMD` | no | `missingmcp-garmin-worker` | Command to spawn the worker. The default wrapper preserves Garmin CN portal sessions before starting `garmin-mcp`. |
+| `GARMIN_IS_CN` | no | `false` | Set `true` for Garmin Connect China (`garmin.cn`) accounts. Login, token verification, and workers all use the selected region. |
 | `GARMIN_MCP_REF` | no | pinned SHA in `Dockerfile` | Docker build arg: commit of `garmin_mcp` to install. Bumping it is a deliberate, reviewed action — afterwards run `python scripts/gen_garmin_tools.py` to refresh the tool listing on the `/garmin` page. |
 | `WORKER_PORT_START` / `WORKER_PORT_END` | no | `9000` / `9099` | Port range for per-user workers. |
 | `WORKER_IDLE_TTL` | no | `900` | Seconds before an idle worker is reaped. |

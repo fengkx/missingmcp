@@ -9,6 +9,13 @@ from garminconnect import (
     GarminConnectConnectionError,
     GarminConnectTooManyRequestsError,
 )
+from ...garmin_token_compat import install as install_token_compat
+
+
+# garminconnect through 0.3.9 drops portal/JWT_WEB sessions from dumps().
+# Install the additive serializer before any login is created; DI-token JSON
+# is unchanged.
+install_token_compat()
 
 
 class GarminLoginError(Exception):
@@ -33,6 +40,7 @@ def _dump_tokens(client) -> str:
 
 
 def start_login(email: str, password: str, attempts: int = 2,
+                is_cn: bool = False,
                 backoff: float = 6.0, sleep=time.sleep) -> LoginResult:
     """Log in, retrying transient/blocked failures a couple of times with a short
     backoff. Garmin (via Cloudflare) 429-rate-limits fresh logins on the mobile SSO
@@ -45,7 +53,7 @@ def start_login(email: str, password: str, attempts: int = 2,
     last: Exception | None = None
     for attempt in range(attempts):
         try:
-            g = Garmin(email=email, password=password, return_on_mfa=True)
+            g = Garmin(email=email, password=password, is_cn=is_cn, return_on_mfa=True)
             result1, result2 = g.login()
             if result1 == "needs_mfa":
                 return LoginResult(status="needs_mfa", pending=(g, result2))
@@ -69,7 +77,7 @@ def resume_login(pending, mfa_code: str) -> str:
     return _dump_tokens(client.client)
 
 
-def verify_tokens(tokens_json: str) -> str:
+def verify_tokens(tokens_json: str, is_cn: bool = False) -> str:
     """Confirm tokens authenticate via a fresh token login; return display name.
 
     A successful g.login() without exception already proves authentication —
@@ -80,7 +88,7 @@ def verify_tokens(tokens_json: str) -> str:
         with open(os.path.join(d, "garmin_tokens.json"), "w") as f:
             f.write(tokens_json)
         try:
-            g = Garmin()
+            g = Garmin(is_cn=is_cn)
             g.login(d)
             name = g.get_full_name()
         except Exception as e:  # noqa: BLE001 - surface as our error type

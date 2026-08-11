@@ -23,6 +23,7 @@ class GarminWorkerForward:
             "GARMIN_MCP_HOST": "127.0.0.1",
             "GARMIN_MCP_PORT": str(port),
             "GARMINTOKENS": workdir,
+            "GARMIN_IS_CN": "true" if self._cfg.garmin_is_cn else "false",
         }
 
     def materialize(self, blob: str, workdir: str) -> None:
@@ -65,6 +66,7 @@ class GarminAdapter:
     landing_template = "garmin.html"
 
     def __init__(self, config):
+        self._cfg = config
         self.forward = GarminWorkerForward(config)
 
     def login_hint(self, form: Mapping[str, str]) -> str:
@@ -74,7 +76,7 @@ class GarminAdapter:
         email = form.get("garmin_email", "")
         password = form.get("garmin_password", "")
         try:
-            result = login.start_login(email, password)
+            result = login.start_login(email, password, is_cn=self._cfg.garmin_is_cn)
         except login.GarminLoginError as e:
             reason = getattr(e, "reason", "unknown")
             raise LoginError(_login_error_message(reason), reason=reason) from e
@@ -94,6 +96,6 @@ class GarminAdapter:
 
     def verify(self, blob: str) -> str:
         try:
-            return login.verify_tokens(blob)
+            return login.verify_tokens(blob, is_cn=self._cfg.garmin_is_cn)
         except login.GarminLoginError as e:
             raise LoginError("Garmin sign-in could not be verified") from e

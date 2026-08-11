@@ -41,7 +41,22 @@ def test_garmin_forward_env_is_the_documented_contract():
         "GARMIN_MCP_HOST": "127.0.0.1",
         "GARMIN_MCP_PORT": "9007",
         "GARMINTOKENS": "/data/users/me/tokens",
+        "GARMIN_IS_CN": "false",
     }
+
+
+def test_garmin_cn_region_reaches_login_verify_and_worker():
+    cfg = load_config({"GATEWAY_SECRET": "z" * 40, "PUBLIC_URL": "https://x",
+                       "GARMIN_IS_CN": "true"})
+    adapter = GarminAdapter(cfg)
+    assert adapter.forward.env(9007, "/tokens")["GARMIN_IS_CN"] == "true"
+    with patch.object(login, "start_login",
+                      return_value=login.LoginResult(status="ok", tokens_json='{"t":1}')) as start:
+        adapter.start_login({"garmin_email": "me@x.cn", "garmin_password": "pw"})
+    start.assert_called_once_with("me@x.cn", "pw", is_cn=True)
+    with patch.object(login, "verify_tokens", return_value="CN User") as verify:
+        assert adapter.verify('{"t":1}') == "CN User"
+    verify.assert_called_once_with('{"t":1}', is_cn=True)
 
 
 def test_garmin_forward_materialize_writes_0600_tokens_file(tmp_path):

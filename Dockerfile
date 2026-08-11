@@ -2,9 +2,10 @@ FROM python:3.12-slim
 RUN pip install --no-cache-dir uv
 WORKDIR /app
 
-# Pin the unmodified garmin_mcp worker to a reviewed commit (override at build
+# Pin the garmin_mcp worker to a reviewed commit (override at build
 # time). Bumping this is a deliberate, reviewed action: the worker runs with each
 # user's decrypted Garmin tokens, so a floating ref would run unreviewed code.
+# MissingMCP starts it through a small token-persistence compatibility wrapper.
 ARG GARMIN_MCP_REF=2974244bfda1595b00836b3f942f579ec2d6f7d6
 ENV GARMIN_MCP_REF=${GARMIN_MCP_REF}
 
@@ -20,8 +21,11 @@ COPY scripts ./scripts
 # and the first image rebuild after the release crashed every worker spawn with
 # ModuleNotFoundError (2026-07-31 incident). The worker's other deps float too;
 # pin here, in the same resolve, whenever one of them breaks the same way.
+# garmin_mcp pins the older 0.3.2 release. Its public API remains compatible,
+# while 0.3.9 contains the region-aware CN login and DI-token fixes we need.
 RUN uv pip install --system . && \
-    uv pip install --system "garmin-mcp @ git+https://github.com/Taxuspt/garmin_mcp@${GARMIN_MCP_REF}" "mcp<2"
+    uv pip install --system "garmin-mcp @ git+https://github.com/Taxuspt/garmin_mcp@${GARMIN_MCP_REF}" "mcp<2" && \
+    uv pip install --system --no-deps "garminconnect==0.3.9"
 ENTRYPOINT ["tini", "--"]
 CMD ["missingmcp"]
 EXPOSE 8080

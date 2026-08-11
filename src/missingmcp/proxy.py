@@ -77,7 +77,14 @@ def _capture_mcp(event, key: str, status: int, ttfb_ms: int, total_ms: int,
     telemetry.capture(name, distinct_id=key, properties=props)
 
 
-async def authenticate(request, adapter_name, conn, rate) -> "str | Response":
+def _auth_challenge(config, adapter_name: str, *, invalid_token: bool = False) -> str:
+    resource_meta = (f"{config.public_url}/.well-known/"
+                     f"oauth-protected-resource/{adapter_name}/mcp")
+    error = ' error="invalid_token",' if invalid_token else ""
+    return f'Bearer realm="mcp",{error} resource_metadata="{resource_meta}"'
+
+
+async def authenticate(request, adapter_name, conn, rate, config) -> "str | Response":
     ip = request.client.host if request.client else "unknown"
 
     def unauth_limited() -> bool:
@@ -91,7 +98,10 @@ async def authenticate(request, adapter_name, conn, rate) -> "str | Response":
     if not header.startswith("Bearer "):
         if unauth_limited():
             return JSONResponse({"error": "rate_limited"}, status_code=429)
-        return JSONResponse({"error": "unauthorized"}, status_code=401)
+        return JSONResponse(
+            {"error": "unauthorized"}, status_code=401,
+            headers={"WWW-Authenticate": _auth_challenge(config, adapter_name)},
+        )
     token_hash = store.hash_token(header[7:])
     if not rate.check(f"tok:{token_hash}", limit=60, window=60):
         return JSONResponse({"error": "rate_limited"}, status_code=429)
@@ -99,7 +109,11 @@ async def authenticate(request, adapter_name, conn, rate) -> "str | Response":
     if found is None or found[0] != adapter_name:   # unknown, or belongs to another connector
         if unauth_limited():
             return JSONResponse({"error": "rate_limited"}, status_code=429)
-        return JSONResponse({"error": "invalid_token"}, status_code=401)
+        return JSONResponse(
+            {"error": "invalid_token"}, status_code=401,
+            headers={"WWW-Authenticate": _auth_challenge(
+                config, adapter_name, invalid_token=True)},
+        )
     return found[1]
 
 
@@ -136,7 +150,7 @@ async def handle_mcp(request, method, adapter, conn, manager, config, secret, ra
     t0 = time.monotonic()
     log("mcp-request", adapter=adapter.name, method=method,
         has_session=bool(request.headers.get("mcp-session-id")))
-    auth = await authenticate(request, adapter.name, conn, rate)
+    auth = await authenticate(request, adapter.name, conn, rate, config)
     if isinstance(auth, Response):
         log("mcp-auth-rejected", method=method, status=auth.status_code)
         return auth
